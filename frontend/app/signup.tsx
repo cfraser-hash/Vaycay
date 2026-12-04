@@ -2,14 +2,18 @@
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import {
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 
 import { signupUser } from '../services/api';
+import {
+  removeAuthToken,
+  saveAuthToken,
+} from '../services/authStorage';
 
 export default function Signup() {
   const [firstName, setFirstName] = useState('');
@@ -23,17 +27,24 @@ export default function Signup() {
   const [message, setMessage] = useState('');
 
   async function handleSignup() {
+    if (loading) return;
+
     setMessage('');
 
     if (
-      !firstName ||
-      !lastName ||
-      !username ||
-      !email ||
+      !firstName.trim() ||
+      !lastName.trim() ||
+      !username.trim() ||
+      !email.trim() ||
       !password ||
       !confirmPassword
     ) {
       setMessage('Please complete all fields.');
+      return;
+    }
+
+    if (password.length < 8) {
+      setMessage('Password must be at least 8 characters.');
       return;
     }
 
@@ -45,16 +56,35 @@ export default function Signup() {
     try {
       setLoading(true);
 
+      // Remove the previous user's authentication token.
+      await removeAuthToken();
+
+      // Create the new account.
       const result = await signupUser({
-        firstName,
-        lastName,
-        username,
-        email,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        username: username.trim().toLowerCase(),
+        email: email.trim().toLowerCase(),
         password,
       });
 
-      setMessage(result.message || 'Account created successfully!');
-      router.replace('/splash')
+      // Verify that the backend returned a new token.
+      if (
+        typeof result.token !== 'string' ||
+        !result.token.trim()
+      ) {
+        throw new Error(
+          'Account created, but no authentication token was returned. Please log in.'
+        );
+      }
+
+      // Save the NEW user's authentication token.
+      await saveAuthToken(result.token);
+
+      setMessage('Account created successfully!');
+
+      // Navigate only after saving the new token.
+      router.replace('/splash');
 
     } catch (error) {
       setMessage(
@@ -84,6 +114,7 @@ export default function Signup() {
         placeholderTextColor="#888"
         value={firstName}
         onChangeText={setFirstName}
+        editable={!loading}
       />
 
       <TextInput
@@ -92,6 +123,7 @@ export default function Signup() {
         placeholderTextColor="#888"
         value={lastName}
         onChangeText={setLastName}
+        editable={!loading}
       />
 
       <TextInput
@@ -101,6 +133,7 @@ export default function Signup() {
         autoCapitalize="none"
         value={username}
         onChangeText={setUsername}
+        editable={!loading}
       />
 
       <TextInput
@@ -111,6 +144,7 @@ export default function Signup() {
         keyboardType="email-address"
         value={email}
         onChangeText={setEmail}
+        editable={!loading}
       />
 
       <TextInput
@@ -120,6 +154,7 @@ export default function Signup() {
         secureTextEntry
         value={password}
         onChangeText={setPassword}
+        editable={!loading}
       />
 
       <TextInput
@@ -129,6 +164,7 @@ export default function Signup() {
         secureTextEntry
         value={confirmPassword}
         onChangeText={setConfirmPassword}
+        editable={!loading}
       />
 
       {message ? (
@@ -136,7 +172,10 @@ export default function Signup() {
       ) : null}
 
       <TouchableOpacity
-        style={styles.button}
+        style={[
+          styles.button,
+          loading && styles.disabledButton,
+        ]}
         onPress={handleSignup}
         disabled={loading}
       >
@@ -208,6 +247,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#285D7A',
     marginTop: 5,
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   buttonText: {

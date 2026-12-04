@@ -108,7 +108,7 @@ async function login(req, res) {
 
         // Validate required fields
         if (!email || !password) {
-            console.loh("Login Failed: Missing email or password.");
+            console.log("Login Failed: Missing email or password.");
             return res.status(400).json({
                 success: false,
                 message: "Email and password are required."

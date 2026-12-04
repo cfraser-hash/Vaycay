@@ -41,7 +41,6 @@ export default function Login() {
         throw new Error('Login succeeded but no authentication token was returned');
       }
       await saveAuthToken(result.token);
-      console.log('Login successful:', result.user);
 
       setMessage('Login successful!');
 
