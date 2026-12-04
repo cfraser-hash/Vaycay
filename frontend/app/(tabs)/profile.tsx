@@ -1,10 +1,13 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   ImageSourcePropType,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,10 +16,14 @@ import {
   View
 } from 'react-native';
 import {
+  deletePost,
   getFavorites,
+  getMyPosts,
   getProfile,
+  updatePost,
   updateProfile,
-  uploadProfileImage
+  uploadProfileImage,
+  type Post
 } from '../../services/api';
 import { getAuthToken } from '../../services/authStorage';
 
@@ -29,7 +36,6 @@ export default function Profile() {
     profilePicture: ImageSourcePropType;
     coverPhoto: ImageSourcePropType;
     trips: number;
-    posts: number;
     saved: number;
 }>({
     name: 'Your Name',
@@ -38,7 +44,6 @@ export default function Profile() {
     profilePicture: require('@/assets/images/profile-picture.png'),
     coverPhoto: require('@/assets/images/profile-cover.png'),
     trips: 0,
-    posts: 0,
     saved: 0,
 });
 
@@ -47,6 +52,55 @@ export default function Profile() {
   const [editUsername, setEditUsername] = useState(user.username);
   const [editBio, setEditBio] = useState(user.bio);
   const [saving, setSaving] = useState(false);
+
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [postsLoading, setPostsLoading] = useState(true);
+  const [postsError, setPostsError] = useState('');
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [editingPost, setEditingPost] = useState(false);
+  const [postCaptionDraft, setPostCaptionDraft] = useState('');
+  const [postLocationDraft, setPostLocationDraft] = useState('');
+  const [postVisibilityDraft, setPostVisibilityDraft] = useState<Post['visibility']>('private');
+  const [savingPost, setSavingPost] = useState(false);
+  const [editPostError, setEditPostError] = useState('');
+  const [deletingPost, setDeletingPost] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [refreshPosts, setRefreshPosts] = useState(0);
+
+  // LOAD THE AUTHENTICATED USER'S POSTS ON EVERY PROFILE VISIT
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setPosts([]);
+      setSelectedPost(null);
+      setEditingPost(false);
+      setConfirmDelete(false);
+      setDeleteError('');
+      setEditPostError('');
+      setFailedImages({});
+      setPostsLoading(true);
+      setPostsError('');
+
+      async function loadPosts() {
+        try {
+          const token = await getAuthToken();
+          if (!token) throw new Error('Please log in again.');
+          const result = await getMyPosts(token);
+          if (active) setPosts(result);
+        } catch (error) {
+          if (active) {
+            setPostsError(error instanceof Error ? error.message : 'Unable to load posts.');
+          }
+        } finally {
+          if (active) setPostsLoading(false);
+        }
+      }
+      void loadPosts();
+      return () => { active = false; };
+    }, [refreshPosts])
+  );
 
   // LOAD SAVED ATTRACTIONS WHEN PROFILE OPENS
   useFocusEffect(
@@ -228,14 +282,14 @@ export default function Profile() {
           Alert.alert('Error', 'Please log in again.');
           return;
         }
-        console.log("Image picker result:", result);
+
 
         if (result.canceled || !result.assets?.length) {
           console.log("Image selection canceled.");
           return;
         }
 
-        console.log("Selected image:", result.assets[0]);
+
     // Upload image and save its URL in MongoDB
     const imageUrl = await uploadProfileImage(
       token,
@@ -268,7 +322,89 @@ export default function Profile() {
     );
   }
 };
+  const closePost = () => {
+    if (savingPost || deletingPost) return;
+    setSelectedPost(null);
+    setEditingPost(false);
+    setConfirmDelete(false);
+    setDeleteError('');
+    setEditPostError('');
+  };
 
+  const startEditPost = () => {
+    if (!selectedPost || deletingPost) return;
+    setPostCaptionDraft(selectedPost.caption);
+    setPostLocationDraft(selectedPost.location || '');
+    setPostVisibilityDraft(selectedPost.visibility === 'public' ? 'public' : 'private');
+    setConfirmDelete(false);
+    setDeleteError('');
+    setEditPostError('');
+    setEditingPost(true);
+  };
+
+  const handleSavePost = async () => {
+    if (!selectedPost || savingPost || deletingPost) return;
+    const caption = postCaptionDraft.trim();
+    const location = postLocationDraft.trim();
+    if (!caption || caption.length > 500 || location.length > 150) {
+      setEditPostError('Enter a caption of 1–500 characters and a location of up to 150 characters.');
+      return;
+    }
+    const postId = selectedPost.id;
+    setSavingPost(true);
+    setEditPostError('');
+    try {
+      const token = await getAuthToken();
+      if (!token) throw new Error('Please log in again.');
+      const updated = await updatePost(token, postId, {
+        caption, location, visibility: postVisibilityDraft,
+      });
+      setPosts(current => current.map(post => post.id === postId ? updated : post));
+      setSelectedPost(current => current?.id === postId ? updated : current);
+      setFailedImages(current => ({ ...current, [postId]: false }));
+      setEditingPost(false);
+    } catch (error) {
+      setEditPostError(error instanceof Error ? error.message : 'Unable to update post.');
+    } finally {
+      setSavingPost(false);
+    }
+  };
+
+  const handleDeletePost = async () => {
+  if (!selectedPost || deletingPost || savingPost || editingPost) return;
+
+  const postId = selectedPost.id;
+
+  try {
+    setDeletingPost(true);
+    setDeleteError('');
+
+    const token = await getAuthToken();
+
+    if (!token) {
+      throw new Error('Please log in again.');
+    }
+
+    await deletePost(token, postId);
+
+    setPosts(current =>
+      current.filter(post => post.id !== postId)
+    );
+
+    setSelectedPost(null);
+    setConfirmDelete(false);
+    setRefreshPosts(current => current + 1);
+
+  } catch (error) {
+    setDeleteError(
+      error instanceof Error
+        ? error.message
+        : 'Unable to delete post.'
+    );
+  } finally {
+    setDeletingPost(false);
+  }
+};
   // OPEN TRIP PLANNER
   const openTrips = () => {
     router.push('./trip-planner');
@@ -398,7 +534,7 @@ export default function Profile() {
         <View style={styles.divider} />
 
         <View style={styles.stat}>
-          <Text style={styles.statNumber}>{user.posts}</Text>
+          <Text style={styles.statNumber}>{postsLoading || postsError ? '—' : posts.length}</Text>
           <Text style={styles.statLabel}>Posts</Text>
         </View>
 
@@ -449,6 +585,172 @@ export default function Profile() {
           <Text style={styles.createTripText}>+ Create Trip</Text>
         </TouchableOpacity>
       </View>
+
+      {/* MY POSTS */}
+      <View style={styles.sectionHeader}>
+        <View>
+          <Text style={styles.sectionTitle}>My Posts</Text>
+          <Text style={styles.sectionSubtitle}>Your travel memories</Text>
+        </View>
+        <TouchableOpacity onPress={() => router.push('/create-post')}>
+          <Text style={styles.seeAll}>+ Create Post</Text>
+        </TouchableOpacity>
+      </View>
+      {postsLoading ? (
+        <ActivityIndicator style={styles.postsLoading} color="#176B58" />
+      ) : postsError ? (
+        <View style={styles.emptyTrips}>
+          <Text style={styles.emptyText}>{postsError}</Text>
+          <TouchableOpacity onPress={() => setRefreshPosts(n => n + 1)}>
+            <Text style={styles.seeAll}>Try again</Text>
+          </TouchableOpacity>
+        </View>
+      ) : posts.length === 0 ? (
+        <View style={styles.emptyTrips}>
+          <Ionicons name="camera-outline" size={32} color="#176B58" />
+          <Text style={styles.emptyTitle}>No posts yet</Text>
+          <Text style={styles.emptyText}>Save a memory from your travels.</Text>
+        </View>
+      ) : (
+        <View style={styles.postGrid}>
+          {posts.map(post => (
+            <TouchableOpacity key={post.id} style={styles.postTile}
+              onPress={() => setSelectedPost(post)}
+              accessibilityRole="button"
+              accessibilityLabel={`View ${post.visibility} post: ${post.caption}`}>
+              {post.mediaUrls?.[0] && !failedImages[post.id] ? (
+                <Image source={{ uri: post.mediaUrls[0] }} style={styles.postImage}
+                  onError={() => setFailedImages(current => ({ ...current, [post.id]: true }))} />
+              ) : (
+                <View style={styles.postPlaceholder}>
+                  <Ionicons name="image-outline" size={28} color="#176B58" />
+                  <Text style={styles.postPrivacy}>Photo unavailable</Text>
+                </View>
+              )}
+              <View style={styles.postBadge}>
+                <Ionicons name={post.visibility === 'public' ? 'globe-outline' : 'lock-closed-outline'} size={15} color="white" />
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      <Modal visible={selectedPost !== null} transparent animationType="fade"
+        onRequestClose={closePost}>
+        <View style={styles.postModalBackdrop}>
+          <View style={styles.postModalCard}>
+            <ScrollView>
+              <TouchableOpacity style={styles.postClose} onPress={closePost} disabled={savingPost || deletingPost} accessibilityLabel="Close post">
+                <Ionicons name="close" size={26} color="#176B58" />
+              </TouchableOpacity>
+              {selectedPost && (
+                <>
+                  {selectedPost.mediaUrls?.[0] && !failedImages[selectedPost.id] ? (
+                    <Image source={{ uri: selectedPost.mediaUrls[0] }} style={styles.postDetailImage} resizeMode="contain"
+                      onError={() => setFailedImages(current => ({ ...current, [selectedPost.id]: true }))} />
+                  ) : <Text style={styles.emptyText}>Photo unavailable. Reopen your profile to refresh.</Text>}
+                  {editingPost ? (
+                    <View style={styles.editForm}>
+                      <Text style={styles.sectionTitle}>Edit Post</Text>
+                      <Text style={styles.inputLabel}>Caption</Text>
+                      <TextInput style={[styles.input, styles.bioInput]}
+                        value={postCaptionDraft} onChangeText={setPostCaptionDraft}
+                        maxLength={500} multiline editable={!savingPost} />
+                      <Text style={styles.inputLabel}>Location (optional)</Text>
+                      <TextInput style={styles.input} value={postLocationDraft}
+                        onChangeText={setPostLocationDraft} maxLength={150}
+                        placeholder="Destination" editable={!savingPost} />
+                      <Text style={styles.inputLabel}>Visibility</Text>
+                      {(['private', 'public'] as const).map(visibility => (
+                        <TouchableOpacity key={visibility}
+                          style={[styles.postVisibilityOption, postVisibilityDraft === visibility && styles.postVisibilitySelected]}
+                          accessibilityRole="radio" accessibilityState={{ checked: postVisibilityDraft === visibility }}
+                          disabled={savingPost} onPress={() => setPostVisibilityDraft(visibility)}>
+                          <Ionicons name={visibility === 'private' ? 'lock-closed-outline' : 'globe-outline'} size={20} color="#176B58" />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.inputLabel}>{visibility === 'private' ? 'Private' : 'Public'}</Text>
+                            <Text style={styles.sectionSubtitle}>{visibility === 'private' ? 'Only your account can request this post.' : 'Visible to other signed-in users.'}</Text>
+                          </View>
+                          {postVisibilityDraft === visibility && <Ionicons name="checkmark-circle" size={22} color="#176B58" />}
+                        </TouchableOpacity>
+                      ))}
+                      {postVisibilityDraft === 'public' && <Text style={styles.sectionSubtitle}>Avoid sharing personal information or precise locations.</Text>}
+                      {!!editPostError && <Text style={styles.deletePostText}>{editPostError}</Text>}
+                      <TouchableOpacity style={styles.savePostButton} disabled={savingPost} onPress={handleSavePost}>
+                        {savingPost ? <ActivityIndicator color="white" /> : <Text style={styles.createTripText}>Save Changes</Text>}
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.cancelButton} disabled={savingPost} onPress={() => { setEditingPost(false); setEditPostError(''); }}>
+                        <Text style={styles.cancelText}>Cancel</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <>
+                  <Text style={styles.postPrivacy}>{selectedPost.visibility === 'public' ? 'Public post' : 'Private post'}</Text>
+                  <Text style={styles.postCaption}>{selectedPost.caption}</Text>
+                  {!!selectedPost.location && <Text style={styles.sectionSubtitle}>{selectedPost.location}</Text>}
+                  {confirmDelete && (
+                    <Text style={styles.deletePostText}>
+                      Are you sure? This cannot be undone.
+                    </Text>
+                  )}
+
+                  {!!deleteError && (
+                    <Text style={styles.deletePostText}>
+                      {deleteError}
+                    </Text>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.deletePostButton}
+                    disabled={deletingPost}
+                    onPress={() => {
+                      if (confirmDelete) {
+                        handleDeletePost();
+                      } else {
+                        setConfirmDelete(true);
+                      }
+                    }}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={20}
+                      color="#C0392B"
+                    />
+
+                    <Text style={styles.deletePostText}>
+                      {deletingPost
+                        ? 'Deleting...'
+                        : confirmDelete
+                          ? 'Confirm Delete'
+                          : 'Delete Post'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {confirmDelete && !deletingPost && (
+                    <TouchableOpacity
+                      style={styles.cancelButton}
+                      onPress={() => {
+                        setConfirmDelete(false);
+                        setDeleteError('');
+                      }}
+                    >
+                      <Text style={styles.cancelText}>Cancel</Text>
+                    </TouchableOpacity>
+                  )}
+                  {!confirmDelete && !deletingPost && (
+                    <TouchableOpacity style={styles.postVisibilityOption} onPress={startEditPost}>
+                      <Ionicons name="create-outline" size={20} color="#176B58" />
+                      <Text style={styles.seeAll}>Edit Post</Text>
+                    </TouchableOpacity>
+                  )}
+                    </>
+                  )}
+                </>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* EXTRA SPACE FOR FLOATING TAB BAR */}
       <View style={styles.bottomSpace} />
@@ -745,6 +1047,19 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
 
+  postsLoading: { marginVertical: 25 },
+  postGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginHorizontal: 25, marginTop: 18 },
+  postTile: { width: '32%', aspectRatio: 1, borderRadius: 10, overflow: 'hidden', backgroundColor: '#E4EBE7' },
+  postImage: { width: '100%', height: '100%' },
+  postPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 4 },
+  postBadge: { position: 'absolute', right: 6, top: 6, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 12, padding: 5 },
+  postPrivacy: { color: '#176B58', fontSize: 12, fontWeight: '600', marginTop: 8 },
+  postModalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  postModalCard: { width: '100%', maxWidth: 560, maxHeight: '90%', backgroundColor: 'white', borderRadius: 18, padding: 16 },
+  postClose: { alignSelf: 'flex-end', padding: 8 },
+  postDetailImage: { width: '100%', aspectRatio: 4 / 3, backgroundColor: '#EEF3F0', borderRadius: 10 },
+  postCaption: { color: '#172B26', fontSize: 16, lineHeight: 23, marginTop: 10 },
+
   // SPACE FOR FLOATING TAB BAR
   bottomSpace: {
     height: 120,
@@ -764,4 +1079,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  postVisibilityOption: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    borderWidth: 1, borderColor: '#D7E1DB', borderRadius: 12,
+    padding: 12, marginTop: 8,
+  },
+  postVisibilitySelected: { borderColor: '#176B58', backgroundColor: '#EEF5F1' },
+  savePostButton: { backgroundColor: '#176B58', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 10 },
+  deletePostButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 20,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: '#EAC5C1',
+    backgroundColor: '#FFF2F2',
+    borderRadius: 12,
+  },
+
+deletePostText: {
+  color: '#C0392B',
+  fontSize: 14,
+  fontWeight: '600',
+},
 });

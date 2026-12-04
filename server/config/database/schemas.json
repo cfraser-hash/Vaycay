@@ -179,36 +179,68 @@
         "bsonType": "object",
         "required": ["user", "caption"],
         "properties": {
+          "_id": {
+            "bsonType": "objectId",
+            "description": "unique identifier for the post"
+          },
           "user": {
             "bsonType": "objectId",
-            "description": "must be an ObjectId referencing the user who created the post"
+            "description": "references the user who created the post"
           },
           "trip": {
             "bsonType": ["objectId", "null"],
-            "description": "optional ObjectId referencing the trip associated with this post"
+            "description": "optional reference to an associated trip"
           },
           "caption": {
             "bsonType": "string",
-            "description": "must be a string containing post text/description"
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "post text or description"
+          },
+          "location": {
+            "bsonType": "string",
+            "maxLength": 150,
+            "description": "optional travel destination"
           },
           "media_urls": {
             "bsonType": "array",
-            "items": { "bsonType": "string" },
-            "description": "must be an array of image/video URL strings"
+            "items": {
+              "bsonType": "string"
+            },
+            "description": "array of image or video URLs"
+          },
+          "media_public_ids": {
+            "bsonType": "array",
+            "items": {
+              "bsonType": "string"
+            },
+            "description": "Cloudinary media identifiers"
+          },
+          "visibility": {
+            "bsonType": "string",
+            "enum": ["public", "private"],
+            "description": "controls post visibility"
           },
           "likes": {
             "bsonType": "array",
-            "items": { "bsonType": "objectId" },
-            "description": "must be an array of user ObjectIds who liked this post"
+            "items": {
+              "bsonType": "objectId"
+            },
+            "description": "users who liked the post"
           },
           "created_at": {
             "bsonType": ["date", "string"],
-            "description": "must be a date recording when the post was published"
+            "description": "timestamp when the post was created"
+          },
+          "updated_at": {
+            "bsonType": ["date", "string"],
+            "description": "timestamp when the post was last updated"
           }
         }
       }
     }
   },
+
   {
     "collection": "comments",
     "validator": {

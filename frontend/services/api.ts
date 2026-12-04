@@ -3,7 +3,10 @@
 import type { ImagePickerAsset } from "expo-image-picker";
 import { Platform } from "react-native";
 
-const API_URL = "https://vaycay-9woq.onrender.com/api";
+const API_URL = 
+  process.env.EXPO_PUBLIC_API_URL || 
+  "https://vaycay-9woq.onrender.com/api";
+console.log("VAYCAY API URL", API_URL)
 
 // SIGNUP REQUEST
 export async function signupUser(userData: {
@@ -363,3 +366,311 @@ export async function removeFavorite(
 
   return data;
 }
+  // ========================================
+  // VAYCAY POSTS
+  // ========================================
+
+  // POST VISIBILITY
+  export type PostVisibility = "public" | "private";
+
+  // POST RESULT TYPE
+  export type Post = {
+    id: string;
+    userId: string;
+    caption: string;
+    location: string;
+    mediaUrls: string[];
+    visibility: PostVisibility;
+    likesCount: number;
+    createdAt: string;
+    updatedAt?: string;
+  };
+
+  // CREATE POST DATA
+  export type CreatePostData = {
+    caption: string;
+    location?: string;
+    imagePublicId: string;
+    visibility?: PostVisibility;
+  };
+
+  // UPDATE POST DATA
+  export type UpdatePostData = {
+    caption?: string;
+    location?: string;
+    visibility?: PostVisibility;
+  };
+
+// REQUEST POST IMAGE UPLOAD SIGNATURE
+async function getPostPhotoSignature(token: string) {
+  const response = await fetch(
+    `${API_URL}/posts/upload/sign`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to prepare post image upload."
+    );
+  }
+
+  return data;
+}
+
+// UPLOAD POST IMAGE TO CLOUDINARY
+export async function uploadPostImage(
+  token: string,
+  asset: ImagePickerAsset
+): Promise<string> {
+  // Request secure upload signature
+  const signatureData = await getPostPhotoSignature(token);
+
+  const {
+    cloudName,
+    apiKey,
+    timestamp,
+    folder,
+    publicId,
+    signature,
+    type,
+  } = signatureData;
+
+  if (type !== "authenticated") {
+    throw new Error(
+      "Protected image upload is not configured."
+    );
+  }
+
+  // Prepare image upload
+  const formData = new FormData();
+
+  if (Platform.OS === "web") {
+    const imageResponse = await fetch(asset.uri);
+
+    if (!imageResponse.ok) {
+      throw new Error("Unable to read selected image.");
+    }
+
+    const imageBlob = await imageResponse.blob();
+
+    formData.append(
+      "file",
+      imageBlob,
+      asset.fileName || "vaycay-post.jpg"
+    );
+  } else {
+    formData.append(
+      "file",
+      {
+        uri: asset.uri,
+        name: asset.fileName || "vaycay-post.jpg",
+        type: asset.mimeType || "image/jpeg",
+      } as any
+    );
+  }
+
+  // Add signed Cloudinary parameters
+  formData.append("api_key", apiKey);
+  formData.append("timestamp", String(timestamp));
+  formData.append("folder", folder);
+  formData.append("public_id", publicId);
+  formData.append("signature", signature);
+  formData.append("type", type);
+
+  // Upload image directly to Cloudinary
+  const cloudinaryResponse = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+    {
+      method: "POST",
+      body: formData,
+    }
+  );
+
+  const cloudinaryData = await cloudinaryResponse.json();
+
+  if (!cloudinaryResponse.ok) {
+    throw new Error(
+      cloudinaryData.error?.message ||
+      "Unable to upload post image."
+    );
+  }
+
+  if (
+    !cloudinaryData.public_id ||
+    cloudinaryData.type !== "authenticated"
+  ) {
+    throw new Error(
+      "Cloudinary did not return a protected image."
+    );
+  }
+
+  return cloudinaryData.public_id as string;
+}
+
+// PUBLISH A NEW POST
+export async function publishPost(
+  token: string,
+  postData: CreatePostData
+): Promise<Post> {
+  const response = await fetch(`${API_URL}/posts`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ...postData,
+      visibility: postData.visibility || "private",
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to publish post."
+    );
+  }
+
+  return data.post;
+}
+
+// GET COMMUNITY POSTS
+export async function getCommunityPosts(
+  token: string
+): Promise<Post[]> {
+  const response = await fetch(`${API_URL}/posts`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to retrieve community posts."
+    );
+  }
+
+  return data.posts || [];
+}
+
+// GET AUTHENTICATED USER'S POSTS
+export async function getMyPosts(
+  token: string
+): Promise<Post[]> {
+  const response = await fetch(`${API_URL}/posts/me`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to retrieve your posts."
+    );
+  }
+
+  return data.posts || [];
+}
+
+// GET INDIVIDUAL POST
+export async function getPostById(
+  token: string,
+  postId: string
+): Promise<Post> {
+  const response = await fetch(
+    `${API_URL}/posts/${encodeURIComponent(postId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to retrieve post."
+    );
+  }
+
+  return data.post;
+}
+
+// UPDATE AN EXISTING POST
+export async function updatePost(
+  token: string,
+  postId: string,
+  postData: UpdatePostData
+): Promise<Post> {
+  const response = await fetch(
+    `${API_URL}/posts/${encodeURIComponent(postId)}`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(postData),
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to update post."
+    );
+  }
+
+  return data.post;
+}
+
+// DELETE AN EXISTING POST
+export async function deletePost(
+  token: string,
+  postId: string
+) {
+  const response = await fetch(
+    `${API_URL}/posts/${encodeURIComponent(postId)}`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to delete post."
+    );
+  }
+
+  return data;
+}
+
+  

@@ -15,8 +15,17 @@ const {
 } = require("../middleware/authMiddleware");
 
 const {
-    createProfilePhotoSignature
+    createProfilePhotoSignature,
+    createPostPhotoSignature,
 } = require("../controllers/cloudinaryController");
+const {
+    publishPost,
+    getCommunityPosts,
+    getMyPosts,
+    getSinglePost,
+    editPost,
+    removePost
+} = require("../controllers/postController");
 
 // Send JSON responses
 function sendJson(res, statusCode, data) {
@@ -541,7 +550,15 @@ async function handleRoutes(req, res) {
                         "GET /api/places/nearby?lat=48.8584&lon=2.2945&category=attractions",
                         "GET /api/users/favorites",
                         "POST /api/users/favorites",
-                        "DELETE /api/users/favorites/:favoriteId"
+                        "DELETE /api/users/favorites/:favoriteId",
+                        "POST /api/posts/upload/sign",
+                        "POST /api/posts",
+                        "GET /api/posts",
+                        "GET /api/posts/me",
+                        "GET /api/posts/:id",
+                        "PUT /api/posts/:id",
+                        "DELETE /api/posts/:id"
+                        
                     ]
                 });
             }
@@ -637,6 +654,80 @@ async function handleRoutes(req, res) {
                     await updateProfile(req, response);
                 });
             }
+
+        // CREATE POST IMAGE UPLOAD SIGNATURE
+        if (
+            method === "POST" &&
+            url === "/api/posts/upload/sign"
+        ) {
+            return authenticateUser(req, response, async () => {
+                await createPostPhotoSignature(req, response);
+            });
+        }
+
+        // CREATE POST
+        if (
+            method === "POST" &&
+            url === "/api/posts"
+        ) {
+            return authenticateUser(req, response, async () => {
+                await publishPost(req, response);
+            });
+        }
+
+        // GET COMMUNITY POSTS
+        if (
+            method === "GET" &&
+            url === "/api/posts"
+        ) {
+            return authenticateUser(req, response, async () => {
+                await getCommunityPosts(req, response);
+            });
+        }
+
+        // GET MY POSTS
+        if (
+            method === "GET" &&
+            url === "/api/posts/me"
+        ) {
+            return authenticateUser(req, response, async () => {
+                await getMyPosts(req, response);
+            });
+        }
+
+        // INDIVIDUAL POST ROUTES
+        const postMatch = url.match(
+            /^\/api\/posts\/([^/]+)$/
+        );
+
+        if (postMatch) {
+            req.params = {
+                postId: decodeURIComponent(postMatch[1])
+            };
+
+            // GET INDIVIDUAL POST
+            if (method === "GET") {
+                return authenticateUser(req, response, async () => {
+                    await getSinglePost(req, response);
+                });
+            }
+
+            // UPDATE POST
+            if (method === "PUT") {
+                return authenticateUser(req, response, async () => {
+                    await editPost(req, response);
+                });
+            }
+
+            // DELETE POST
+            if (method === "DELETE") {
+                return authenticateUser(req, response, async () => {
+                    await removePost(req, response);
+                });
+            }
+        }
+
+            
 
             // UNKNOWN ROUTE
             return sendJson(res, 404, {
