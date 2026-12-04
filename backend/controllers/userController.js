@@ -15,6 +15,7 @@ function formatUser(user) {
         username: user.username,
         email: user.email,
         profilePicture: user.profilePicture || "",
+        shareProfilePicture: user.shareProfilePicture === true,
         coverPhoto: user.coverPhoto || "",
         bio: user.bio,
         createdAt: user.createdAt
@@ -57,6 +58,7 @@ async function updateProfile(req, res) {
             username,
             bio,
             profilePicture,
+            shareProfilePicture,
             coverPhoto,
         } = req.body;
 
@@ -141,6 +143,26 @@ async function updateProfile(req, res) {
             }
 
             updates.profilePicture = profilePicture;
+
+            // New pictures require sharing confirmation
+            if (profilePicture !== user.profilePicture) {
+                updates.shareProfilePicture = false;
+            }
+        }
+
+        if (shareProfilePicture !== undefined) {
+            if (typeof shareProfilePicture !== "boolean") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid profile picture sharing value."
+                });
+            }
+
+            const currentPicture =
+                updates.profilePicture ?? user.profilePicture;
+
+            updates.shareProfilePicture =
+                shareProfilePicture && Boolean(currentPicture);
         }
 
         if (coverPhoto !== undefined) {

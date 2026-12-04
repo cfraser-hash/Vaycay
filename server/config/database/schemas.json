@@ -42,6 +42,14 @@
             "bsonType": "string",
             "description": "optional string URL for profile picture"
           },
+          "profilePicture": {
+            "bsonType": ["string", "null"],
+            "description": "Cloudinary URL for the user's profile picture"
+          },
+          "shareProfilePicture": {
+            "bsonType": "bool",
+            "description": "whether the user has agreed to share their profile picture"
+          },
           "bio": {
             "bsonType": "string",
             "description": "optional string bio"

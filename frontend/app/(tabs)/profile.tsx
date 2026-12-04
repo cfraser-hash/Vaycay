@@ -52,7 +52,10 @@ export default function Profile() {
   const [editUsername, setEditUsername] = useState(user.username);
   const [editBio, setEditBio] = useState(user.bio);
   const [saving, setSaving] = useState(false);
+  const [pendingPhoto, setPendingPhoto] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
 
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]);
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState('');
@@ -250,75 +253,110 @@ export default function Profile() {
     }
   };
 
-  // SELECT AND SAVE PROFILE OR COVER PHOTO
-    const selectPhoto = async (photoType: 'profile' | 'cover') => {
+    // UPLOAD AND SAVE SELECTED PHOTO
+    const saveSelectedPhoto = async (
+      asset: ImagePicker.ImagePickerAsset,
+      photoType: 'profile' | 'cover',
+      shareProfilePicture = false
+    ) => {
+      if (uploadingPhoto) return;
+
       try {
-        const permission =
-          await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-        if (!permission.granted) {
-          Alert.alert(
-            'Permission required',
-            'Please allow photo library access to select an image.'
-          );
-          return;
-        }
-
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          allowsEditing: true,
-          aspect: photoType === 'profile' ? [1, 1] : [16, 9],
-          quality: 0.8,
-          exif: false, 
-        });
-
-        if (result.canceled || !result.assets?.length) {
-          return;
-        }
+        setUploadingPhoto(true);
 
         const token = await getAuthToken();
 
         if (!token) {
-          Alert.alert('Error', 'Please log in again.');
-          return;
+          throw new Error('Please log in again.');
         }
 
+        const imageUrl = await uploadProfileImage(
+          token,
+          asset,
+          photoType,
+          shareProfilePicture
+        );
 
-        if (result.canceled || !result.assets?.length) {
-          console.log("Image selection canceled.");
-          return;
-        }
+        setUser(currentUser => ({
+          ...currentUser,
+          [photoType === 'profile'
+            ? 'profilePicture'
+            : 'coverPhoto']: {
+            uri: imageUrl,
+          },
+        }));
 
+        setPendingPhoto(null);
 
-    // Upload image and save its URL in MongoDB
-    const imageUrl = await uploadProfileImage(
-      token,
-      result.assets[0],
-      photoType
-    );
+        Alert.alert(
+          'Photo saved!',
+          photoType === 'profile'
+            ? 'Your profile picture has been updated.'
+            : 'Your cover photo has been updated.'
+        );
 
-    // Display the permanently saved image
-    setUser((currentUser) => ({
-      ...currentUser,
-      [photoType === 'profile' ? 'profilePicture' : 'coverPhoto']:
-        { uri: imageUrl },
-    }));
+      } catch (error) {
+        console.error('Photo upload error:', error);
 
-    Alert.alert(
-      'Photo saved!',
-      photoType === 'profile'
-        ? 'Your profile picture has been updated.'
-        : 'Your cover photo has been updated.'
-    );
+        Alert.alert(
+          'Upload failed',
+          error instanceof Error
+            ? error.message
+            : 'Unable to save your photo.'
+        );
+      } finally {
+        setUploadingPhoto(false);
+      }
+    };
+
+// SELECT PROFILE OR COVER PHOTO
+const selectPhoto = async (
+  photoType: 'profile' | 'cover'
+) => {
+  if (uploadingPhoto) return;
+
+  try {
+    const permission =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert(
+        'Permission required',
+        'Please allow photo library access.'
+      );
+      return;
+    }
+
+    const result =
+      await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: photoType === 'profile'
+          ? [1, 1]
+          : [16, 9],
+        quality: 0.8,
+        exif: false,
+      });
+
+    if (result.canceled || !result.assets?.length) {
+      return;
+    }
+
+    if (photoType === 'profile') {
+      setPendingPhoto(result.assets[0]);
+    } else {
+      await saveSelectedPhoto(
+        result.assets[0],
+        'cover'
+      );
+    }
 
   } catch (error) {
-    console.error('Photo upload error:', error);
-
     Alert.alert(
-      'Upload failed',
+      'Photo selection failed',
       error instanceof Error
         ? error.message
-        : 'Unable to save your photo.'
+        : 'Unable to select photo.'
     );
   }
 };
@@ -634,6 +672,97 @@ export default function Profile() {
           ))}
         </View>
       )}
+      {/* PROFILE PHOTO CONFIRMATION */}
+      <Modal
+        visible={pendingPhoto !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!uploadingPhoto) {
+            setPendingPhoto(null);
+          }
+        }}
+      >
+        <View style={styles.postModalBackdrop}>
+          <View style={styles.postModalCard}>
+            <View style={{ padding: 25, gap: 15 }}>
+
+              <Text style={styles.sectionTitle}>
+                Update Profile Picture
+              </Text>
+
+              {pendingPhoto && (
+                <Image
+                  source={{ uri: pendingPhoto.uri }}
+                  style={{
+                    width: 100,
+                    height: 100,
+                    borderRadius: 50,
+                    alignSelf: 'center',
+                  }}
+                />
+              )}
+
+              <Text style={styles.sectionSubtitle}>
+                Shared profile pictures appear beside your
+                username in Community and on your traveler
+                profile.
+              </Text>
+
+              <TouchableOpacity
+                style={styles.savePostButton}
+                disabled={uploadingPhoto}
+                onPress={() => {
+                  if (pendingPhoto) {
+                    saveSelectedPhoto(
+                      pendingPhoto,
+                      'profile',
+                      true
+                    );
+                  }
+                }}
+              >
+                {uploadingPhoto ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text style={styles.createTripText}>
+                    Save & Share Picture
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.cancelButton}
+                disabled={uploadingPhoto}
+                onPress={() => {
+                  if (pendingPhoto) {
+                    saveSelectedPhoto(
+                      pendingPhoto,
+                      'profile',
+                      false
+                    );
+                  }
+                }}
+              >
+                <Text style={styles.cancelText}>
+                  Save Without Sharing
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.cancelButton}
+                disabled={uploadingPhoto}
+                onPress={() => setPendingPhoto(null)}
+              >
+                <Text style={styles.cancelText}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={selectedPost !== null} transparent animationType="fade"
         onRequestClose={closePost}>

@@ -1,5 +1,13 @@
 // VAYCAY Post Controller
 
+const {
+    findPublicUserById
+} = require("../models/user");
+
+const {
+    getDB
+} = require("../config/db");
+
 const cloudinary = require("cloudinary").v2;
 const { ObjectId } = require("mongodb");
 
@@ -168,12 +176,53 @@ async function publishPost(req, res) {
 // GET COMMUNITY FEED
 async function getCommunityPosts(req, res) {
     try {
-        const posts = await getAllPosts();
+        const posts = (await getAllPosts()).filter(
+            post => post.visibility === "public"
+        );
+
+        // Retrieve each unique author only once
+        const userIds = [
+            ...new Set(
+                posts.map(post => post.user.toString())
+            )
+        ];
+
+        const authors = await Promise.all(
+            userIds.map(id => findPublicUserById(id))
+        );
+
+        const authorMap = new Map(
+            authors
+                .filter(Boolean)
+                .map(author => [
+                    author._id.toString(),
+                    author
+                ])
+        );
+
+        const formattedPosts = posts
+            .filter(post =>
+                authorMap.has(post.user.toString())
+            )
+            .map(post => {
+                const author = authorMap.get(
+                    post.user.toString()
+                );
+
+                return {
+                    ...formatPost(post),
+                    author: {
+                        id: author._id.toString(),
+                        username: author.username,
+                        profilePicture: author.profilePicture || ""
+                    }
+                };
+            });
 
         return res.status(200).json({
             success: true,
-            count: posts.length,
-            posts: posts.map(formatPost)
+            count: formattedPosts.length,
+            posts: formattedPosts
         });
 
     } catch (error) {
@@ -406,12 +455,73 @@ async function removePost(req, res) {
     }
 }
 
+// GET ANOTHER USER'S PUBLIC PROFILE
+async function getPublicProfile(req, res) {
+    try {
+        const { userId } = req.params;
 
+        if (!ObjectId.isValid(userId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid user ID."
+            });
+        }
+
+        const user = await findPublicUserById(userId);
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+        }
+
+        // Only retrieve public posts from MongoDB
+        const posts = await getDB()
+            .collection("posts")
+            .find({
+                user: new ObjectId(userId),
+                visibility: "public"
+            })
+            .sort({
+                created_at: -1
+            })
+            .toArray();
+
+        // Only expose profiles with public posts
+        if (posts.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Public profile unavailable."
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            profile: {
+                id: user._id.toString(),
+                username: user.username,
+                profilePicture: user.profilePicture || "",
+                postsCount: posts.length,
+                posts: posts.map(formatPost)
+            }
+        });
+
+    } catch (error) {
+        console.error("Public profile error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve public profile."
+        });
+    }
+}
 module.exports = {
     publishPost,
     getCommunityPosts,
     getMyPosts,
     getSinglePost,
     editPost,
-    removePost
+    removePost,
+    getPublicProfile
 };

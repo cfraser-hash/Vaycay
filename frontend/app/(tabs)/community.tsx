@@ -30,6 +30,10 @@ export default function Community() {
     Record<string, boolean>
   >({});
 
+  const [failedAvatars, setFailedAvatars] = useState<
+    Record<string, boolean>
+  >({});
+
   const requestId = useRef(0);
 
   // LOAD PUBLIC POSTS
@@ -65,6 +69,7 @@ export default function Community() {
 
       setPosts(publicPosts);
       setFailedImages({});
+      setFailedAvatars({});
     } catch (err) {
       if (currentRequest !== requestId.current) {
         return;
@@ -286,17 +291,58 @@ export default function Community() {
                 {/* POST HEADER */}
                 <View style={styles.postHeader}>
                   <View style={styles.avatar}>
+                  {post.author?.profilePicture &&
+                  !failedAvatars[post.userId] ? (
+                    <Image
+                      source={{ uri: post.author.profilePicture }}
+                      style={styles.avatarImage}
+                      resizeMode="cover"
+                      onError={() =>
+                        setFailedAvatars(current => ({
+                          ...current,
+                          [post.userId]: true,
+                        }))
+                      }
+                    />
+                  ) : (
                     <Ionicons
                       name="person-outline"
                       size={22}
                       color="#176B58"
                     />
-                  </View>
+                  )}
+                </View>
 
                   <View style={styles.authorInfo}>
-                    <Text style={styles.authorName}>
-                      VAYCAY Traveler
-                    </Text>
+                    <TouchableOpacity
+                      disabled={!post.author?.username}
+                      accessibilityRole="button"
+                      accessibilityLabel="View traveler profile"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/user/[id]',
+                          params: {
+                            id: post.userId,
+                          },
+                        })
+                      }
+                    >
+                      <View style={styles.usernameRow}>
+                        <Text style={styles.authorName}>
+                          {post.author?.username
+                            ? `@${post.author.username}`
+                            : 'VAYCAY Traveler'}
+                        </Text>
+
+                        {post.author?.username && (
+                          <Ionicons
+                            name="chevron-forward"
+                            size={15}
+                            color="#176B58"
+                          />
+                        )}
+                      </View>
+                    </TouchableOpacity>
 
                     {post.location ? (
                       <View style={styles.locationRow}>
@@ -587,14 +633,27 @@ const styles = StyleSheet.create({
     backgroundColor: '#E1EDE6',
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 22,
   },
 
   authorInfo: {
     flex: 1,
   },
 
+  usernameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+
   authorName: {
-    color: '#172B26',
+    color: '#176B58',
     fontSize: 15,
     fontWeight: '700',
   },

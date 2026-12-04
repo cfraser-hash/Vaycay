@@ -83,6 +83,7 @@ export async function updateProfile(
     username?: string;
     bio?: string;
     profilePicture?: string;
+    shareProfilePicture?: boolean;
     coverPhoto?: string;
   }
 ) {
@@ -136,7 +137,8 @@ async function getProfilePhotoSignature(
 export async function uploadProfileImage(
   token: string,
   asset: ImagePickerAsset,
-  photoType: "profile" | "cover"
+  photoType: "profile" | "cover",
+  shareProfilePicture: boolean = false
 ) {
   // Request secure upload signature from backend
   const signatureData = await getProfilePhotoSignature(
@@ -211,6 +213,7 @@ export async function uploadProfileImage(
   if (photoType === "profile") {
     await updateProfile(token, {
       profilePicture: imageURL,
+      shareProfilePicture,
     });
   } else {
     await updateProfile(token, {
@@ -384,6 +387,12 @@ export async function removeFavorite(
     likesCount: number;
     createdAt: string;
     updatedAt?: string;
+
+    author?: {
+      id: string;
+      username: string;
+      profilePicture?: string;
+    };
   };
 
   // CREATE POST DATA
@@ -673,4 +682,39 @@ export async function deletePost(
   return data;
 }
 
+// PUBLIC PROFILE TYPE
+export type PublicProfile = {
+  id: string;
+  username: string;
+  profilePicture?: string;
+  postsCount: number;
+  posts: Post[];
+};
+
+// GET ANOTHER USER'S PUBLIC PROFILE
+export async function getPublicProfile(
+  token: string,
+  userId: string
+): Promise<PublicProfile> {
+  const response = await fetch(
+    `${API_URL}/users/${encodeURIComponent(userId)}/public-profile`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Unable to retrieve public profile."
+    );
+  }
+
+  return data.profile;
+}
   

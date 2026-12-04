@@ -24,7 +24,8 @@ const {
     getMyPosts,
     getSinglePost,
     editPost,
-    removePost
+    removePost,
+    getPublicProfile
 } = require("../controllers/postController");
 
 // Send JSON responses
@@ -545,6 +546,7 @@ async function handleRoutes(req, res) {
                         "POST /api/auth/login",
                         "GET /api/users/profile",
                         "PUT /api/users/profile",
+                        "GET /api/users/:id/public-profile",
                         "POST /api/users/profile-photo/sign",
                         "GET /api/places/autocomplete?text=Paris",
                         "GET /api/places/nearby?lat=48.8584&lon=2.2945&category=attractions",
@@ -728,6 +730,22 @@ async function handleRoutes(req, res) {
         }
 
             
+            // GET PUBLIC USER PROFILE
+            const publicProfileMatch = url.match(
+                /^\/api\/users\/([^/]+)\/public-profile$/
+            );
+
+            if (method === "GET" && publicProfileMatch) {
+                req.params = {
+                    userId: decodeURIComponent(
+                        publicProfileMatch[1]
+                    )
+                };
+
+                return authenticateUser(req, response, async () => {
+                    await getPublicProfile(req, response);
+                });
+            }
 
             // UNKNOWN ROUTE
             return sendJson(res, 404, {
