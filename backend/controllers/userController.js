@@ -280,17 +280,28 @@ async function saveFavorite(req, res) {
             });
         }
 
+        const toNullableNumber = (value) => {
+            if (
+                value === null ||
+                value === undefined ||
+                value === "" ||
+                typeof value === "boolean"
+            ) {
+                return null;
+            }
+
+            const number = Number(value);
+            return Number.isFinite(number) ? number : null;
+        };
+
         const favorite = {
             id: id.trim(),
             name: name.trim(),
             address: typeof address === "string" ? address : "",
-            latitude: Number.isFinite(Number(latitude))
-                ? Number(latitude) : null,
-            longitude: Number.isFinite(Number(longitude))
-                ? Number(longitude) : null,
+            latitude: toNullableNumber(latitude),
+            longitude: toNullableNumber(longitude),
             category: typeof category === "string" ? category : "",
-            distance: Number.isFinite(Number(distance))
-                ? Number(distance) : null,
+            distance: toNullableNumber(distance),
             savedAt: new Date()
         };
 

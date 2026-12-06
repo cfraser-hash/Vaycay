@@ -321,8 +321,8 @@ export async function saveFavorite(
     id: string;
     name: string;
     address: string;
-    latitude: number;
-    longitude: number;
+    latitude: number | null;
+    longitude: number | null;
     category: string;
     distance: number | null;
   }
