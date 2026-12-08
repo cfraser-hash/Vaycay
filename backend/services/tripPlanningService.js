@@ -1008,6 +1008,35 @@ function isFlightActivity(activity) {
     );
 }
 
+function calculateDailyCosts(trip) {
+    for (const day of trip.days || []) {
+        const dailyTotal =
+            [
+                "morning",
+                "afternoon",
+                "evening",
+                "night"
+            ]
+                .flatMap(
+                    (section) =>
+                        day[section] || []
+                )
+                .reduce(
+                    (sum, activity) =>
+                        sum +
+                        Number(
+                            activity.estimatedCost || 0
+                        ),
+                    0
+                );
+
+        day.estimatedDailyCost =
+            Number(
+                dailyTotal.toFixed(2)
+            );
+    }
+}
+
 function enforceTripBudget(
     trip,
     input,
@@ -1119,32 +1148,7 @@ function enforceTripBudget(
         }
     }
 
-    for (const day of trip.days || []) {
-        const dailyTotal =
-            [
-                "morning",
-                "afternoon",
-                "evening",
-                "night"
-            ]
-                .flatMap(
-                    (section) =>
-                        day[section] || []
-                )
-                .reduce(
-                    (sum, activity) =>
-                        sum +
-                        Number(
-                            activity.estimatedCost || 0
-                        ),
-                    0
-                );
-
-        day.estimatedDailyCost =
-            Number(
-                dailyTotal.toFixed(2)
-            );
-    }
+    calculateDailyCosts(trip);
 
     const estimatedTotal =
         Number(trip.budget.transportation || 0) +
