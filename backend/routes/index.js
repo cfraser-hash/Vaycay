@@ -3,6 +3,14 @@
 const { signup, login } = require("../controllers/authController");
 
 const {
+    getTripAiStatus,
+    testTripAi,
+    generateTripPlan,
+    suggestTripDestinations,
+    editTripPlan
+} = require("../controllers/tripController");
+
+const {
     getProfile,
     updateProfile,
     getFavorites,
@@ -24,8 +32,7 @@ const {
     getMyPosts,
     getSinglePost,
     editPost,
-    removePost,
-    getPublicProfile
+    removePost
 } = require("../controllers/postController");
 
 // Send JSON responses
@@ -302,7 +309,7 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                     let image = null;
                     let imageAttribution = null;
 
-                   
+
                     // Search Wikimedia for a matching attraction image
                     try {
                         const imageUrl = new URL(
@@ -334,36 +341,36 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                         imageUrl.searchParams.set("origin", "*");
 
                         const imageData = await limitImageRequest(async () => {
-                          const imageResponse = await fetch(imageUrl, {
-                            headers: {
-                                "User-Agent":
-                                    "VAYCAY/1.0 (https://github.com/cfraser-hash/Vaycay)"
+                            const imageResponse = await fetch(imageUrl, {
+                                headers: {
+                                    "User-Agent":
+                                        "VAYCAY/1.0 (https://github.com/cfraser-hash/Vaycay)"
+                                }
+                            });
+
+                            const contentType =
+                                imageResponse.headers.get("content-type") || "";
+
+                            if (
+                                !imageResponse.ok ||
+                                !contentType.includes("application/json")
+                            ) {
+                                const responseText = await imageResponse.text();
+
+                                console.error(
+                                    "WIKIMEDIA HTTP ERROR:",
+                                    imageResponse.status,
+                                    contentType,
+                                    responseText.slice(0, 200)
+                                );
+
+                                throw new Error(
+                                    `Wikimedia returned HTTP ${imageResponse.status}`
+                                );
                             }
+
+                            return await imageResponse.json();
                         });
-
-                        const contentType =
-                            imageResponse.headers.get("content-type") || "";
-
-                        if (
-                            !imageResponse.ok ||
-                            !contentType.includes("application/json")
-                        ) {
-                            const responseText = await imageResponse.text();
-
-                            console.error(
-                                "WIKIMEDIA HTTP ERROR:",
-                                imageResponse.status,
-                                contentType,
-                                responseText.slice(0, 200)
-                            );
-
-                            throw new Error(
-                                `Wikimedia returned HTTP ${imageResponse.status}`
-                            );
-                        }
-
-                        return await imageResponse.json();
-                    });
 
                         const pages = Object.values(
                             imageData.query?.pages || {}
@@ -534,8 +541,44 @@ async function handleRoutes(req, res) {
                     status: "Online"
                 });
             }
+            // TRIP AI STATUS
+            if (
+                method === "GET" &&
+                url === "/api/trips/status"
+            ) {
+                return await getTripAiStatus(req, response);
+            }
+            // TEST OPENAI CONNECTION
+            if (
+                method === "GET" &&
+                url === "/api/trips/test-ai"
+            ) {
+                return await testTripAi(req, response);
+            }
 
-            // API INFORMATION
+            // SUGGEST DESTINATIONS
+            if (
+                method === "POST" &&
+                url === "/api/trips/suggest"
+            ) {
+                return await suggestTripDestinations(req, response);
+            }
+
+            // GENERATE AI TRIP
+            if (
+                method === "POST" &&
+                url === "/api/trips/generate"
+            ) {
+                return await generateTripPlan(req, response);
+            }
+            // EDIT AI TRIP
+            if (
+                method === "POST" &&
+                url === "/api/trips/edit"
+            ) {
+                return await editTripPlan(req, response);
+            }
+            // API INFORMATION 
             if (method === "GET" && url === "/api") {
                 return sendJson(res, 200, {
                     success: true,
@@ -546,7 +589,6 @@ async function handleRoutes(req, res) {
                         "POST /api/auth/login",
                         "GET /api/users/profile",
                         "PUT /api/users/profile",
-                        "GET /api/users/:id/public-profile",
                         "POST /api/users/profile-photo/sign",
                         "GET /api/places/autocomplete?text=Paris",
                         "GET /api/places/nearby?lat=48.8584&lon=2.2945&category=attractions",
@@ -560,7 +602,7 @@ async function handleRoutes(req, res) {
                         "GET /api/posts/:id",
                         "PUT /api/posts/:id",
                         "DELETE /api/posts/:id"
-                        
+
                     ]
                 });
             }
@@ -657,95 +699,79 @@ async function handleRoutes(req, res) {
                 });
             }
 
-        // CREATE POST IMAGE UPLOAD SIGNATURE
-        if (
-            method === "POST" &&
-            url === "/api/posts/upload/sign"
-        ) {
-            return authenticateUser(req, response, async () => {
-                await createPostPhotoSignature(req, response);
-            });
-        }
-
-        // CREATE POST
-        if (
-            method === "POST" &&
-            url === "/api/posts"
-        ) {
-            return authenticateUser(req, response, async () => {
-                await publishPost(req, response);
-            });
-        }
-
-        // GET COMMUNITY POSTS
-        if (
-            method === "GET" &&
-            url === "/api/posts"
-        ) {
-            return authenticateUser(req, response, async () => {
-                await getCommunityPosts(req, response);
-            });
-        }
-
-        // GET MY POSTS
-        if (
-            method === "GET" &&
-            url === "/api/posts/me"
-        ) {
-            return authenticateUser(req, response, async () => {
-                await getMyPosts(req, response);
-            });
-        }
-
-        // INDIVIDUAL POST ROUTES
-        const postMatch = url.match(
-            /^\/api\/posts\/([^/]+)$/
-        );
-
-        if (postMatch) {
-            req.params = {
-                postId: decodeURIComponent(postMatch[1])
-            };
-
-            // GET INDIVIDUAL POST
-            if (method === "GET") {
+            // CREATE POST IMAGE UPLOAD SIGNATURE
+            if (
+                method === "POST" &&
+                url === "/api/posts/upload/sign"
+            ) {
                 return authenticateUser(req, response, async () => {
-                    await getSinglePost(req, response);
+                    await createPostPhotoSignature(req, response);
                 });
             }
 
-            // UPDATE POST
-            if (method === "PUT") {
+            // CREATE POST
+            if (
+                method === "POST" &&
+                url === "/api/posts"
+            ) {
                 return authenticateUser(req, response, async () => {
-                    await editPost(req, response);
+                    await publishPost(req, response);
                 });
             }
 
-            // DELETE POST
-            if (method === "DELETE") {
+            // GET COMMUNITY POSTS
+            if (
+                method === "GET" &&
+                url === "/api/posts"
+            ) {
                 return authenticateUser(req, response, async () => {
-                    await removePost(req, response);
+                    await getCommunityPosts(req, response);
                 });
             }
-        }
 
-            
-            // GET PUBLIC USER PROFILE
-            const publicProfileMatch = url.match(
-                /^\/api\/users\/([^/]+)\/public-profile$/
+            // GET MY POSTS
+            if (
+                method === "GET" &&
+                url === "/api/posts/me"
+            ) {
+                return authenticateUser(req, response, async () => {
+                    await getMyPosts(req, response);
+                });
+            }
+
+            // INDIVIDUAL POST ROUTES
+            const postMatch = url.match(
+                /^\/api\/posts\/([^/]+)$/
             );
 
-            if (method === "GET" && publicProfileMatch) {
+            if (postMatch) {
                 req.params = {
-                    userId: decodeURIComponent(
-                        publicProfileMatch[1]
-                    )
+                    postId: decodeURIComponent(postMatch[1])
                 };
 
-                return authenticateUser(req, response, async () => {
-                    await getPublicProfile(req, response);
-                });
+                // GET INDIVIDUAL POST
+                if (method === "GET") {
+                    return authenticateUser(req, response, async () => {
+                        await getSinglePost(req, response);
+                    });
+                }
+
+                // UPDATE POST
+                if (method === "PUT") {
+                    return authenticateUser(req, response, async () => {
+                        await editPost(req, response);
+                    });
+                }
+
+                // DELETE POST
+                if (method === "DELETE") {
+                    return authenticateUser(req, response, async () => {
+                        await removePost(req, response);
+                    });
+                }
             }
+
+
 
             // UNKNOWN ROUTE
             return sendJson(res, 404, {
@@ -767,4 +793,3 @@ async function handleRoutes(req, res) {
 }
 
 module.exports = handleRoutes;
-    
