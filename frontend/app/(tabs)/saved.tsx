@@ -12,7 +12,10 @@ import {
 
 import {
   getFavorites,
+  getSavedTrips,
   removeFavorite,
+  unsaveTrip,
+  type SavedTrip,
 } from '../../services/api';
 
 import { getAuthToken } from '../../services/authStorage';
@@ -30,7 +33,11 @@ export default function SavedScreen() {
   const [attractions, setAttractions] = useState<SavedAttraction[]>([]);
   const [loading, setLoading] = useState(true);
   const [removingId, setRemovingId] = useState<string | null>(null);
-
+  const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
+  const [tripsLoading, setTripsLoading] = useState(true);
+  const [tripsError, setTripsError] = useState('');
+  const [removingTripId, setRemovingTripId] = useState<string | null>(null);
+  
   // Load saved attractions whenever this screen opens
   useFocusEffect(
     useCallback(() => {
@@ -78,6 +85,54 @@ export default function SavedScreen() {
     }, [])
   );
 
+  // Load saved trips whenever this screen opens
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      async function loadSavedTrips() {
+        try {
+          setTripsLoading(true);
+          setTripsError('');
+          setSavedTrips([]);
+
+          const token = await getAuthToken();
+
+          if (!token) {
+            throw new Error('Please log in to view saved trips.');
+          }
+
+          const trips = await getSavedTrips(token);
+
+          if (active) {
+            setSavedTrips(trips);
+          }
+
+        } catch (error) {
+          if (active) {
+            setTripsError(
+              error instanceof Error
+                ? error.message
+                : 'Unable to load saved trips.'
+            );
+          }
+        } finally {
+          if (active) {
+            setTripsLoading(false);
+          }
+        }
+      }
+
+      loadSavedTrips();
+
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
+
+
   // Remove an attraction from saved items
   const handleRemove = async (id: string) => {
     try {
@@ -106,6 +161,49 @@ export default function SavedScreen() {
       setRemovingId(null);
     }
   };
+
+
+  // Remove a trip from saved items
+  const handleRemoveTrip = async (tripId: string) => {
+    console.log("Remove button pressed:", tripId);
+
+    if (removingTripId) return;
+
+    try {
+      setRemovingTripId(tripId);
+      setTripsError('');
+
+      const token = await getAuthToken();
+
+      if (!token) {
+        throw new Error('Please log in again.');
+      }
+
+      console.log("Sending remove request:", tripId);
+
+      const result = await unsaveTrip(token, tripId);
+
+      console.log("Remove response:", result);
+
+      setSavedTrips(current =>
+        current.filter(trip => trip._id !== tripId)
+      );
+
+      console.log("Saved trips state updated.");
+
+    } catch (error) {
+      console.error("Remove trip failed:", error);
+
+      setTripsError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to remove saved trip.'
+      );
+    } finally {
+      setRemovingTripId(null);
+    }
+  };
+
 
   return (
     <ScrollView
@@ -191,29 +289,112 @@ export default function SavedScreen() {
           </View>
         ))
       )}
-
+      
       {/* SAVED TRIPS */}
       <View style={styles.sectionHeader}>
         <View>
           <Text style={styles.sectionTitle}>Saved Trips</Text>
+
           <Text style={styles.sectionSubtitle}>
             Your planned adventures
           </Text>
         </View>
 
-        <Text style={styles.count}>0</Text>
-      </View>
-
-      <View style={styles.emptyCard}>
-        <Text style={styles.emptyIcon}>✈</Text>
-        <Text style={styles.emptyTitle}>No saved trips yet</Text>
-        <Text style={styles.emptyText}>
-          Your trips will appear here once trip creation and saving
-          are available in VAYCAY.
+        <Text style={styles.count}>
+          {tripsLoading ? '—' : savedTrips.length}
         </Text>
       </View>
 
-      <View style={styles.bottomSpace} />
+      {!!tripsError && (
+        <Text style={styles.tripError}>
+          {tripsError}
+        </Text>
+      )}
+
+      {tripsLoading ? (
+        <ActivityIndicator
+          size="large"
+          color="#176B58"
+          style={styles.loader}
+        />
+      ) : savedTrips.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyIcon}>✈</Text>
+
+          <Text style={styles.emptyTitle}>
+            {tripsError
+              ? 'Unable to display saved trips'
+              : 'No saved trips yet'}
+          </Text>
+
+          <Text style={styles.emptyText}>
+            Generate and save an itinerary to start
+            planning your next adventure.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={() => router.push('/create-trip')}
+          >
+            <Text style={styles.actionButtonText}>
+              Plan a Trip
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        savedTrips.map(trip => (
+          <View key={trip._id} style={styles.tripCard}>
+
+            <View style={styles.tripCardHeader}>
+              <View style={styles.tripIconCircle}>
+                <Text style={styles.tripIcon}>✈</Text>
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tripTitle}>
+                  {trip.title || trip.destination}
+                </Text>
+
+                <Text style={styles.address}>
+                  {trip.destination}
+                  {trip.country ? `, ${trip.country}` : ''}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.tripDetails}>
+              <Text style={styles.tripDetailText}>
+                Departure: {String(trip.startDate || '').slice(0, 10)}
+              </Text>
+
+              <Text style={styles.tripDetailText}>
+                Return: {String(trip.endDate || '').slice(0, 10)}
+              </Text>
+
+              <Text style={styles.tripBudget}>
+                Budget: ${Number(trip.budget || 0).toLocaleString()}
+              </Text>
+
+              <Text style={styles.tripPrivacy}>
+                Private trip
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.removeTripButton}
+              disabled={removingTripId !== null}
+              onPress={() => handleRemoveTrip(trip._id)}
+            >
+              <Text style={styles.removeText}>
+                {removingTripId === trip._id
+                  ? 'Removing...'
+                  : 'Remove from Saved'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ))
+      )}
+      <View style ={styles.bottomSpace} />
     </ScrollView>
   );
 }
@@ -383,5 +564,68 @@ const styles = StyleSheet.create({
 
   bottomSpace: {
     height: 90,
+  },
+  tripCard: {
+    backgroundColor: 'white',
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 15,
+    borderWidth: 1,
+    borderColor: '#E8EEEA',
+  },
+  tripCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  tripIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#D9E9DF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tripIcon: {
+    fontSize: 26,
+    color: '#176B58',
+  },
+  tripTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#172B26',
+  },
+  tripDetails: {
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#E8EEEA',
+    gap: 7,
+  },
+  tripDetailText: {
+    fontSize: 14,
+    color: '#718079',
+  },
+  tripBudget: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#176B58',
+    marginTop: 4,
+  },
+  tripPrivacy: {
+    fontSize: 12,
+    color: '#718079',
+  },
+  removeTripButton: {
+    alignItems: 'center',
+    backgroundColor: '#FCEDEC',
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginTop: 16,
+  },
+  tripError: {
+    color: '#B34B45',
+    fontSize: 14,
+    marginBottom: 12,
   },
 });

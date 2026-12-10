@@ -1,4 +1,7 @@
 // VAYCAY API Routes
+const {
+    getDiscoverDestinations
+} = require("../services/recommendationService");
 
 const { signup, login } = require("../controllers/authController");
 
@@ -7,7 +10,13 @@ const {
     testTripAi,
     generateTripPlan,
     suggestTripDestinations,
-    editTripPlan
+    editTripPlan,
+    saveGeneratedTrip,
+    getMyTrips,
+    getMySavedTrips, 
+    getSingleTrip,
+    removeSavedTrip,
+    removeTrip
 } = require("../controllers/tripController");
 
 const {
@@ -32,7 +41,8 @@ const {
     getMyPosts,
     getSinglePost,
     editPost,
-    removePost
+    removePost,
+    getPublicProfile
 } = require("../controllers/postController");
 
 // Send JSON responses
@@ -571,6 +581,77 @@ async function handleRoutes(req, res) {
             ) {
                 return await generateTripPlan(req, response);
             }
+
+            // SAVE GENERATED TRIP
+            if (
+                method === "POST" &&
+                url === "/api/trips"
+            ) {
+                return authenticateUser(req, response, async () => {
+                    await saveGeneratedTrip(req, response);
+                });
+            }
+
+            // GET MY TRIPS - PROFILE PAGE
+            if (
+                method === "GET" &&
+                url === "/api/trips/me"
+            ) {
+                return authenticateUser(req, response, async () => {
+                    await getMyTrips(req, response);
+                });
+            }
+
+            // GET SAVED TRIPS - SAVED PAGE
+            if (
+                method === "GET" &&
+                url === "/api/trips/saved"
+            ) {
+                return authenticateUser(req, response, async () => {
+                    await getMySavedTrips(req, response);
+                });
+            }
+
+            // REMOVE SAVED TRIP
+            const savedTripMatch = url.match(
+                /^\/api\/trips\/saved\/([^/]+)$/
+            );
+
+            if (method === "DELETE" && savedTripMatch) {
+                req.params = {
+                    id: decodeURIComponent(savedTripMatch[1])
+                };
+
+                return authenticateUser(req, response, async () => {
+                    await removeSavedTrip(req, response);
+                });
+            }
+
+            // INDIVIDUAL TRIP ROUTES
+            const tripMatch = url.match(
+                /^\/api\/trips\/([a-fA-F0-9]{24})$/
+            );
+
+            if (tripMatch) {
+                req.params = {
+                    id: tripMatch[1]
+                };
+
+                // GET COMPLETE ITINERARY
+                if (method === "GET") {
+                    return authenticateUser(req, response, async () => {
+                        await getSingleTrip(req, response);
+                    });
+                }
+
+                // PERMANENTLY DELETE TRIP
+                if (method === "DELETE") {
+                    return authenticateUser(req, response, async () => {
+                        await removeTrip(req, response);
+                    });
+                }
+            }
+
             // EDIT AI TRIP
             if (
                 method === "POST" &&
@@ -590,6 +671,7 @@ async function handleRoutes(req, res) {
                         "GET /api/users/profile",
                         "PUT /api/users/profile",
                         "POST /api/users/profile-photo/sign",
+                        "GET /api/places/discover",
                         "GET /api/places/autocomplete?text=Paris",
                         "GET /api/places/nearby?lat=48.8584&lon=2.2945&category=attractions",
                         "GET /api/users/favorites",
@@ -601,10 +683,44 @@ async function handleRoutes(req, res) {
                         "GET /api/posts/me",
                         "GET /api/posts/:id",
                         "PUT /api/posts/:id",
-                        "DELETE /api/posts/:id"
+                        "DELETE /api/posts/:id",
+                        "GET /api/trips/status",
+                        "GET /api/trips/test-ai",
+                        "POST /api/trips/suggest",
+                        "POST /api/trips/generate",
+                        "POST /api/trips/edit",
+                        "POST /api/trips",
+                        "GET /api/trips/me",
+                        "GET /api/trips/saved",
+                        "GET /api/trips/:id",
+                        "DELETE /api/trips/saved/:id",
+                        "DELETE /api/trips/:id"
 
                     ]
                 });
+            }
+            // DYNAMIC DISCOVER DESTINATIONS
+            if (
+                method === "GET" &&
+                url === "/api/places/discover"
+            ) {
+                try {
+                    const destinations = await getDiscoverDestinations();
+
+                    return response.status(200).json({
+                        success: true,
+                        count: destinations.length,
+                        results: destinations
+                    });
+
+                } catch (error) {
+                    console.error("Discover endpoint error:", error.message);
+
+                    return response.status(500).json({
+                        success: false,
+                        message: "Unable to load recommended destinations."
+                    });
+                }
             }
 
             // GEOAPIFY DESTINATION AUTOCOMPLETE
@@ -618,6 +734,7 @@ async function handleRoutes(req, res) {
                     requestUrl
                 );
             }
+            
 
             // GEOAPIFY NEARBY ATTRACTIONS
             if (
@@ -771,7 +888,20 @@ async function handleRoutes(req, res) {
                 }
             }
 
+            // GET ANOTHER USER'S PUBLIC PROFILE
+            const publicProfileMatch = url.match(
+                /^\/api\/users\/([^/]+)\/public-profile$/
+            );
 
+            if (method === "GET" && publicProfileMatch) {
+                req.params = {
+                    userId: decodeURIComponent(publicProfileMatch[1])
+                };
+
+                return authenticateUser(req, response, async () => {
+                    await getPublicProfile(req, response);
+                });
+            }
 
             // UNKNOWN ROUTE
             return sendJson(res, 404, {

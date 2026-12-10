@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   SafeAreaView,
@@ -11,20 +12,20 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 
-import {
-  categories,
-  destinations,
-} from "../../data/destinations";
+const categories = ["All", "Beaches", "Cities", "Adventure", "Nature", "Culture"];
 
 import {
+  getDiscoverDestinations,
   getFavorites,
   getNearbyAttractions,
   removeFavorite,
   saveFavorite,
   searchDestinationSuggestions,
   type DestinationSuggestion,
+  type DiscoverDestination,
   type NearbyPlace,
 } from "../../services/api";
 
@@ -41,6 +42,26 @@ const nearbyCategories = [
 type NearbyCategory = (typeof nearbyCategories)[number]["value"];
 
 export default function DiscoverScreen() {
+  const { width } = useWindowDimensions();
+  const wideLayout = width >= 720;
+  const [destinations, setDestinations] = useState<DiscoverDestination[]>([]);
+  const [discoverLoading, setDiscoverLoading] = useState(true);
+  const [discoverError, setDiscoverError] = useState("");
+  const [discoverAttempt, setDiscoverAttempt] = useState(0);
+  const [favoriteError, setFavoriteError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setDiscoverLoading(true);
+    setDiscoverError("");
+    getDiscoverDestinations().then(results => {
+      if (active) setDestinations(results);
+    }).catch(error => {
+      if (active) setDiscoverError(error instanceof Error ? error.message : "Unable to load recommendations.");
+    }).finally(() => {
+      if (active) setDiscoverLoading(false);
+    });
+    return () => { active = false; };
+  }, [discoverAttempt]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const pending = useRef(new Set<string>());
@@ -110,7 +131,7 @@ export default function DiscoverScreen() {
     };
   }, [search, selectedDestination]);
 
-  // Filter original VAYCAY destination catalog
+  // Filter live recommendations
   const filteredDestinations = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -125,18 +146,14 @@ export default function DiscoverScreen() {
 
       return matchesSearch && matchesCategory;
     });
-  }, [search, selectedCategory]);
+  }, [search, selectedCategory, destinations]);
 
-  function openDestination(id: string) {
-    router.push({ pathname: "/(tabs)/destination/[id]", params: { id } });
-  }
-
-  async function toggleSaved(id: string) {
-    const item = destinations.find(destination => destination.id === id);
-    if (!item) return;
+  async function toggleSaved(item: DiscoverDestination) {
     await toggleFavorite({
-      id: `destination:${item.id}`, name: item.name, address: item.country,
-      latitude: null, longitude: null, category: item.category, distance: null,
+      id: `destination:${item.id}`, name: item.name,
+      address: item.formatted || item.country,
+      latitude: item.latitude, longitude: item.longitude,
+      category: item.category, distance: null,
     });
   }
 
@@ -146,6 +163,7 @@ export default function DiscoverScreen() {
   }) {
     if (!favoritesReady || pending.current.has(place.id)) return;
     pending.current.add(place.id);
+    setFavoriteError("");
     try {
       const token = await getAuthToken();
       if (!token) throw new Error("Please log in again.");
@@ -160,7 +178,7 @@ export default function DiscoverScreen() {
       if (await getAuthToken() !== token) return;
       setFavoriteIds(current => isSaved ? current.filter(id => id !== place.id) : [...new Set([...current, place.id])]);
     } catch (error) {
-      Alert.alert("Unable to update favorites", error instanceof Error ? error.message : "Please try again.");
+      setFavoriteError(error instanceof Error ? error.message : "Unable to update favorites. Please try again.");
     } finally { pending.current.delete(place.id); }
   }
 
@@ -342,6 +360,8 @@ export default function DiscoverScreen() {
           )}
         </View>
 
+        {favoriteError.length > 0 && <Text style={styles.errorText}>{favoriteError}</Text>}
+
         {/* SEARCH LOADING */}
         {isSearching && (
           <Text style={styles.statusText}>
@@ -445,8 +465,7 @@ export default function DiscoverScreen() {
             </View>
 
             <Text style={styles.coordinatesText}>
-              {selectedDestination.latitude.toFixed(4)},{" "}
-              {selectedDestination.longitude.toFixed(4)}
+              {selectedDestination.formatted || selectedDestination.country}
             </Text>
           </View>
         )}
@@ -644,7 +663,7 @@ export default function DiscoverScreen() {
             <Text style={styles.planText}>Plan with AI →</Text>
           </TouchableOpacity>
         )}
-        {/* ORIGINAL POPULAR DESTINATIONS */}
+        {/* LIVE SEASONAL RECOMMENDATIONS */}
         {showPopularDestinations && (
           <>
             <Text style={styles.sectionTitle}>
@@ -685,15 +704,29 @@ export default function DiscoverScreen() {
 
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>
-                Popular destinations
+                Recommended this season
               </Text>
 
               <Text style={styles.resultCount}>
-                {filteredDestinations.length} places
+                {discoverLoading ? "Loading…" : `${filteredDestinations.length} places`}
               </Text>
             </View>
 
-            {filteredDestinations.length === 0 ? (
+            <Text style={styles.recommendationNote}>AI-curated travel ideas for the current season. Tap a destination to explore nearby places.</Text>
+            {discoverLoading ? (
+              <View style={styles.emptyState}>
+                <ActivityIndicator size="large" color="#176B58" />
+                <Text style={styles.emptyTitle}>Finding your next adventure</Text>
+                <Text style={styles.emptyText}>The first request may take a little longer.</Text>
+              </View>
+            ) : discoverError ? (
+              <View style={styles.emptyState}>
+                <Text style={styles.errorText}>{discoverError}</Text>
+                <TouchableOpacity style={styles.resetButton} onPress={() => setDiscoverAttempt(n => n + 1)}>
+                  <Text style={styles.resetButtonText}>Try again</Text>
+                </TouchableOpacity>
+              </View>
+            ) : filteredDestinations.length === 0 ? (
               <View style={styles.emptyState}>
                 <Ionicons
                   name="earth-outline"
@@ -719,15 +752,15 @@ export default function DiscoverScreen() {
                 </TouchableOpacity>
               </View>
             ) : (
-              <View style={styles.destinationList}>
+              <View style={[styles.destinationList, wideLayout && styles.destinationGrid]}>
                 {filteredDestinations.map(item => (
-                  <View key={item.id} style={styles.card}>
+                  <View key={item.id} style={[styles.card, wideLayout && styles.gridCard]}>
                     <TouchableOpacity
-                      onPress={() => openDestination(item.id)}
+                      onPress={() => selectDestination(item)}
                       accessibilityRole="button"
                       accessibilityLabel={`Explore ${item.name}, ${item.country}`}
                     >
-                      {!failedImages[`destination:${item.id}`] ? <Image
+                      {item.image && !failedImages[`destination:${item.id}`] ? <Image
                         source={{ uri: item.image }}
                         style={styles.cardImage}
                         resizeMode="cover"
@@ -744,15 +777,15 @@ export default function DiscoverScreen() {
                             {item.country} · {item.category}
                           </Text>
 
-                          <Text style={styles.cardBudget}>
-                            Est. ${item.budget.toLocaleString()} per trip
-                          </Text>
+                          <Text style={styles.cardDescription}>{item.description}</Text>
+                          <Text style={styles.cardBudget}>{item.seasonalReason}</Text>
+                          <Text style={styles.viewDetails}>Explore nearby →</Text>
                         </View>
                       </View>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      onPress={() => toggleSaved(item.id)}
+                      onPress={() => toggleSaved(item)}
                       disabled={!favoritesReady}
                       hitSlop={10}
                       style={styles.bookmarkButton}
@@ -816,7 +849,7 @@ const styles = StyleSheet.create({
   planTitle: {color: "white", fontSize: 24, fontWeight: "800"},
   planText: {color: "white", fontSize: 16, fontWeight: "600"},
   container: {
-    width: "100%", maxWidth: 760, alignSelf: "center",
+    width: "100%", maxWidth: 1000, alignSelf: "center",
     paddingHorizontal: 22,
     paddingTop: 24,
     paddingBottom: 125,
@@ -1064,6 +1097,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 14,
   },
+  recommendationNote: { color: "#77776D", fontSize: 13, lineHeight: 20, marginBottom: 16 },
+  cardDescription: { color: "#59665E", fontSize: 13, lineHeight: 20, marginTop: 9 },
+  destinationGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 14 },
+  gridCard: { width: "48.5%" },
   destinationList: {
     gap: 19,
   },
@@ -1087,7 +1124,7 @@ const styles = StyleSheet.create({
   },
   cardText: {
     flex: 1,
-    paddingRight: 56,
+    paddingRight: 0,
   },
   cardName: {
     color: "#20352D",
@@ -1108,7 +1145,7 @@ const styles = StyleSheet.create({
   bookmarkButton: {
     position: "absolute",
     right: 16,
-    bottom: 16,
+    top: 12,
     width: 44,
     height: 44,
     borderRadius: 24,

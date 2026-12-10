@@ -14,9 +14,13 @@ async function createIndexes(db, targetCollection) {
             { key: { name: 1, country: 1 } },
             { key: { tags: 1 } }
         ],
+        trips: [
+            { key: { user: 1 }, unique: false },
+            { key: { user: 1, created_at: -1 } }
+        ],
 
         itineraries: [
-            { key: { trip: 1 } },
+            { key: { user: 1 } },
             { key: { user: 1 } }
         ],
 

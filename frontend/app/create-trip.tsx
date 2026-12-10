@@ -1,3 +1,6 @@
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -14,8 +17,11 @@ import {
 import {
   editAiTrip,
   generateAiTrip,
+  saveGeneratedTrip,
   suggestTripDestinations,
 } from "../services/api";
+
+import { getAuthToken } from "../services/authStorage";
 
 const INTEREST_OPTIONS = [
   "Food",
@@ -136,6 +142,9 @@ export default function CreateTripScreen() {
   const [loadingMessage, setLoadingMessage] = useState("");
   const [error, setError] = useState("");
   const [customEdit, setCustomEdit] = useState("");
+  const [savingTrip, setSavingTrip] = useState(false);
+  const [savedItinerary, setSavedItinerary] = useState<any>(null);
+  const [saveMessage, setSaveMessage] = useState("");
 
   function toggleItem(
     item: string,
@@ -189,6 +198,7 @@ export default function CreateTripScreen() {
       const result = await generateAiTrip(payload);
 
       setTrip(result);
+      setSaveMessage("");
       setOriginalPreferences(payload);
     } catch (err: any) {
       setError(err.message || "Unable to generate trip.");
@@ -261,6 +271,7 @@ export default function CreateTripScreen() {
 
       setDestination(`${suggestion.city}, ${suggestion.country}`);
       setTrip(result);
+      setSaveMessage("");
       setOriginalPreferences(payload);
       setSuggestions([]);
       setMode("known");
@@ -286,6 +297,7 @@ export default function CreateTripScreen() {
       });
 
       setTrip(result);
+      setSaveMessage("");
       setCustomEdit("");
     } catch (err: any) {
       setError(err.message || "Unable to update trip.");
@@ -294,6 +306,38 @@ export default function CreateTripScreen() {
     }
   }
 
+  
+
+
+  async function handleSaveTrip() {
+    if (!trip || savingTrip || savedItinerary === trip) {
+      return;
+    }
+
+    try {
+      setSavingTrip(true);
+      setSaveMessage("");
+      setError("");
+
+      const token = await getAuthToken();
+
+      if (!token) {
+        throw new Error("Please log in to save your trip.");
+      }
+
+      await saveGeneratedTrip(token, trip);
+
+      setSavedItinerary(trip);
+      setSaveMessage("Trip saved successfully!");
+
+    } catch (err: any) {
+      setSaveMessage(
+        err.message || "Unable to save trip."
+      );
+    } finally {
+      setSavingTrip(false);
+    }
+  }
 
 
   function OptionButton({
@@ -373,6 +417,23 @@ export default function CreateTripScreen() {
     <ScrollView style={styles.page}>
       <View style={styles.container}>
         <Text style={styles.eyebrow}>VAYCAY AI</Text>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace("/(tabs)/saved");
+            }
+          }}
+        >
+          <Ionicons
+            name="arrow-back"
+            size={22}
+            color="#2E6650"
+          />
+          <Text style={styles.backButtonText}>Back</Text>
+        </TouchableOpacity>
         <Text style={styles.heading}>Plan your next trip</Text>
         <Text style={styles.subheading}>
           Tell us what you want. Vaycay handles the rest.
@@ -920,6 +981,42 @@ export default function CreateTripScreen() {
             <Text style={styles.tripDestination}>
               {trip.destination}, {trip.country}
             </Text>
+
+            <TouchableOpacity
+              style={[
+                styles.primaryButton,
+                {
+                  marginBottom: 12,
+                  opacity: savingTrip || savedItinerary === trip || loading
+                    ? 0.6
+                    : 1,
+                },
+              ]}
+              onPress={handleSaveTrip}
+              disabled={savingTrip || savedItinerary === trip || loading}
+            >
+              {savingTrip ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryButtonText}>
+                  {savedItinerary === trip ? "✓ Trip Saved" : "Save Trip"}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            {saveMessage !== "" && (
+              <Text
+                style={{
+                  color: savedItinerary === trip ? "#2E6650" : "#B91C1C",
+                  textAlign: "center",
+                  marginBottom: 15,
+                  fontWeight: "600",
+                }}
+              >
+                {saveMessage}
+              </Text>
+            )}
+
 
             <View style={styles.metricsGrid}>
               <View style={styles.metricCard}>
@@ -1648,5 +1745,20 @@ const styles = StyleSheet.create({
   editChipText: {
     color: "#2E6650",
     fontWeight: "700",
+  },
+
+  backButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+
+  backButtonText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#2E6650",
   },
 });

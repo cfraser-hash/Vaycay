@@ -20,10 +20,12 @@ import {
   getFavorites,
   getMyPosts,
   getProfile,
+  getSavedTrips,
   updatePost,
   updateProfile,
   uploadProfileImage,
-  type Post
+  type Post,
+  type SavedTrip
 } from '../../services/api';
 import { getAuthToken } from '../../services/authStorage';
 
@@ -71,6 +73,9 @@ export default function Profile() {
   const [deleteError, setDeleteError] = useState('');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [refreshPosts, setRefreshPosts] = useState(0);
+  const [myTrips, setMyTrips] = useState<SavedTrip[]>([]);
+  const [tripsLoading, setTripsLoading] = useState(true);
+  const [tripsError, setTripsError] = useState("");
 
   // LOAD THE AUTHENTICATED USER'S POSTS ON EVERY PROFILE VISIT
   useFocusEffect(
@@ -443,10 +448,50 @@ const selectPhoto = async (
     setDeletingPost(false);
   }
 };
-  // OPEN TRIP PLANNER
-  const openTrips = () => {
-    router.push('./trip-planner');
-  };
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      async function loadMyTrips() {
+        setTripsLoading(true);
+        setTripsError("");
+        setMyTrips([]);
+
+        try {
+          const token = await getAuthToken();
+
+          if (!token) {
+            throw new Error("Please log in again.");
+          }
+
+          const trips = await getSavedTrips(token);
+
+          if (active) {
+            setMyTrips(trips);
+          }
+        } catch (error) {
+          if (active) {
+            setTripsError(
+              error instanceof Error
+                ? error.message
+                : "Unable to retrieve trips."
+            );
+          }
+        } finally {
+          if (active) {
+            setTripsLoading(false);
+          }
+        }
+      }
+
+      loadMyTrips();
+
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
 
   return (
     <ScrollView
@@ -564,10 +609,18 @@ const selectPhoto = async (
 
       {/* PROFILE STATS */}
       <View style={styles.stats}>
-        <View style={styles.stat}>
-          <Text style={styles.statNumber}>{user.trips}</Text>
-          <Text style={styles.statLabel}>Trips</Text>
-        </View>
+      <TouchableOpacity
+        style={styles.stat}
+        onPress={() => router.push("/(tabs)/saved")}
+        accessibilityRole="button"
+        accessibilityLabel="View saved trips"
+      >
+        <Text style={styles.statNumber}>
+          {tripsLoading || tripsError ? "—" : myTrips.length}
+        </Text>
+
+        <Text style={styles.statLabel}>Trips</Text>
+      </TouchableOpacity>
 
         <View style={styles.divider} />
 
@@ -589,41 +642,8 @@ const selectPhoto = async (
         </TouchableOpacity>
       </View>
 
-      {/* MY TRIPS */}
-      <View style={styles.sectionHeader}>
-        <View>
-          <Text style={styles.sectionTitle}>My Trips</Text>
-          <Text style={styles.sectionSubtitle}>
-            Your next adventure starts here
-          </Text>
-        </View>
 
-        <TouchableOpacity onPress={openTrips}>
-          <Text style={styles.seeAll}>See All ›</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* EMPTY TRIPS MESSAGE */}
-      <View style={styles.emptyTrips}>
-        <View style={styles.travelIconCircle}>
-          <Text style={styles.travelIcon}>✈</Text>
-        </View>
-
-        <Text style={styles.emptyTitle}>No trips yet</Text>
-
-        <Text style={styles.emptyText}>
-          Your next adventure is waiting. Start planning a trip that fits
-          your interests and budget!
-        </Text>
-
-        <TouchableOpacity
-          style={styles.createTripButton}
-          onPress={openTrips}
-        >
-          <Text style={styles.createTripText}>+ Create Trip</Text>
-        </TouchableOpacity>
-      </View>
-
+      
       {/* MY POSTS */}
       <View style={styles.sectionHeader}>
         <View>
@@ -1227,10 +1247,53 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF2F2',
     borderRadius: 12,
   },
-
-deletePostText: {
-  color: '#C0392B',
-  fontSize: 14,
-  fontWeight: '600',
-},
+  deletePostText: {
+    color: '#C0392B',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  tripList: {
+    marginHorizontal: 25,
+    marginTop: 20,
+    gap: 12,
+  },
+  tripCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'white',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E1EAE4',
+    padding: 16,
+    gap: 14,
+  },
+  tripIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#D9E9DF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tripCardTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#172B26',
+  },
+  tripCardSubtitle: {
+    fontSize: 13,
+    color: '#718079',
+    marginTop: 5,
+  },
+  tripBudget: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#176B58',
+    marginTop: 8,
+  },
+  tripPrivacy: {
+    fontSize: 12,
+    color: '#718079',
+    marginTop: 5,
+  },
 });

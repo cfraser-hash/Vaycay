@@ -136,7 +136,8 @@ async function getProfilePhotoSignature(
 export async function uploadProfileImage(
   token: string,
   asset: ImagePickerAsset,
-  photoType: "profile" | "cover"
+  photoType: "profile" | "cover",
+  shareProfilePicture: boolean = false
 ) {
   // Request secure upload signature from backend
   const signatureData = await getProfilePhotoSignature(
@@ -384,6 +385,11 @@ export async function removeFavorite(
     likesCount: number;
     createdAt: string;
     updatedAt?: string;
+    author?: {
+      id: string;
+      username: string;
+      profilePicture: string | null;
+    };
   };
 
   // CREATE POST DATA
@@ -728,4 +734,218 @@ export async function editAiTrip(editData: any) {
   }
 
   return data.trip;
+}
+
+
+// ========================================
+// VAYCAY SAVED TRIP API
+// ========================================
+
+export type SavedTrip = {
+  _id: string;
+  user: string;
+  title: string;
+  destination: string;
+  country: string;
+  startDate: string;
+  endDate: string;
+  budget: number;
+  visibility: "private" | "public";
+  created_at: string;
+  updated_at: string;
+  itinerary?: any;
+};
+
+// Save a generated AI itinerary
+export async function saveGeneratedTrip(
+  token: string,
+  itinerary: any
+): Promise<SavedTrip> {
+  const response = await fetch(`${API_URL}/trips`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ itinerary }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Unable to save trip.");
+  }
+
+  return data.trip;
+}
+
+// Retrieve trips for the Profile page
+export async function getMyTrips(
+  token: string
+): Promise<SavedTrip[]> {
+  const response = await fetch(`${API_URL}/trips/me`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Unable to retrieve trips.");
+  }
+
+  return data.trips || [];
+}
+
+// Retrieve trips for the Saved page
+export async function getSavedTrips(
+  token: string
+): Promise<SavedTrip[]> {
+  const response = await fetch(`${API_URL}/trips/saved`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Unable to retrieve saved trips.");
+  }
+
+  return data.trips || [];
+}
+
+// Retrieve a complete itinerary
+export async function getTripById(
+  token: string,
+  tripId: string
+): Promise<SavedTrip> {
+  const response = await fetch(
+    `${API_URL}/trips/${encodeURIComponent(tripId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Unable to retrieve trip.");
+  }
+
+  return data.trip;
+}
+
+// Remove a trip from the Saved page
+export async function unsaveTrip(
+  token: string,
+  tripId: string
+) {
+  const response = await fetch(
+    `${API_URL}/trips/saved/${encodeURIComponent(tripId)}`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Unable to remove saved trip.");
+  }
+
+  return data;
+}
+
+// Permanently delete a trip
+export async function deleteTrip(
+  token: string,
+  tripId: string
+) {
+  const response = await fetch(
+    `${API_URL}/trips/${encodeURIComponent(tripId)}`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Unable to delete trip.");
+  }
+
+  return data;
+}
+
+
+// PUBLIC TRAVELER PROFILES
+export type PublicProfile = {
+  id: string;
+  username: string;
+  profilePicture: string | null;
+  postsCount: number;
+  posts: Post[];
+};
+
+export async function getPublicProfile(
+  token: string,
+  userId: string
+): Promise<PublicProfile> {
+  const response = await fetch(
+    `${API_URL}/users/${encodeURIComponent(userId)}/public-profile`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Unable to load traveler profile.");
+  }
+  return data.profile;
+}
+
+// DYNAMIC DISCOVER DESTINATIONS
+export type DiscoverDestination = {
+  id: string;
+  name: string;
+  country: string;
+  city: string;
+  state: string;
+  formatted: string;
+  category: string;
+  description: string;
+  seasonalReason: string;
+  latitude: number;
+  longitude: number;
+  type: string;
+  image: string | null;
+  imageAttribution: string | null;
+  imageSource?: string | null;
+};
+
+export async function getDiscoverDestinations(): Promise<DiscoverDestination[]> {
+  const response = await fetch(`${API_URL}/places/discover`);
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Unable to load recommended destinations.");
+  }
+  return data.results || [];
 }

@@ -75,7 +75,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="create"
         options={{
-          title: 'Plan',
+          title: 'Create',
           tabBarIcon: ({ focused }) => (
             <Ionicons
               name="add-circle"
