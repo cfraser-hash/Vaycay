@@ -213,9 +213,6 @@ export default function SavedScreen() {
     >
       {/* HEADER */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.backButton}>‹ Back</Text>
-        </TouchableOpacity>
 
         <Text style={styles.title}>Saved</Text>
 
@@ -379,6 +376,20 @@ export default function SavedScreen() {
                 Private trip
               </Text>
             </View>
+
+            <TouchableOpacity
+              style={styles.viewTripButton}
+              onPress={() =>
+                router.push({
+                  pathname: "/trip-details",
+                  params: { id: trip._id },
+                })
+              }
+            >
+              <Text style={styles.viewTripButtonText}>
+                View Trip Details →
+              </Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.removeTripButton}
@@ -627,5 +638,18 @@ const styles = StyleSheet.create({
     color: '#B34B45',
     fontSize: 14,
     marginBottom: 12,
+  },
+  viewTripButton: {
+    backgroundColor: '#176B58',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+
+  viewTripButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

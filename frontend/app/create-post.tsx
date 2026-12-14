@@ -153,9 +153,13 @@ async function handlePublishPost() {
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.backButton}
-            onPress={() => router.back()}
-            disabled={isPublishing}
-            accessibilityLabel="Go back"
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace("./(tabs)/index")
+              }
+            }}
           >
             <Ionicons
               name="arrow-back"

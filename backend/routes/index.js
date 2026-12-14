@@ -319,14 +319,12 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                     let image = null;
                     let imageAttribution = null;
 
-
                     // Search Wikimedia for a matching attraction image
                     try {
                         const imageUrl = new URL(
                             "https://commons.wikimedia.org/w/api.php"
                         );
 
-                        // Include location information to improve search relevance
                         const searchText = [
                             name,
                             place.city,
@@ -337,15 +335,9 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                         imageUrl.searchParams.set("generator", "search");
                         imageUrl.searchParams.set("gsrsearch", searchText);
                         imageUrl.searchParams.set("gsrnamespace", "6");
-                        imageUrl.searchParams.set("gsrlimit", "10");
-                        imageUrl.searchParams.set(
-                            "prop",
-                            "imageinfo"
-                        );
-                        imageUrl.searchParams.set(
-                            "iiprop",
-                            "url|mime|extmetadata"
-                        );
+                        imageUrl.searchParams.set("gsrlimit", "20");
+                        imageUrl.searchParams.set("prop", "imageinfo");
+                        imageUrl.searchParams.set("iiprop", "url|mime|extmetadata");
                         imageUrl.searchParams.set("iiurlwidth", "600");
                         imageUrl.searchParams.set("format", "json");
                         imageUrl.searchParams.set("origin", "*");
@@ -386,7 +378,7 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                             imageData.query?.pages || {}
                         );
 
-                        // Normalize words for comparing attraction and image names
+                        // Normalize words for image matching
                         function normalizeWords(value) {
                             return value
                                 .normalize("NFD")
@@ -422,7 +414,7 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                             )
                         ];
 
-                        // Score image titles based on attraction-name matches
+                        // Score potential image matches
                         const matchingPages = pages
                             .map((page) => {
                                 const imageInfo = page.imageinfo?.[0];
@@ -453,10 +445,10 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                                 };
                             })
                             .filter(Boolean)
-                            .filter(item => item.score >= 0.6)
+                            .filter(item => item.score >= 0.5)
                             .sort((a, b) => b.score - a.score);
 
-                        // Only use an image with a reasonable name match
+                        // Select the best matching image
                         const matchingPage = matchingPages[0]?.page;
                         const imageInfo = matchingPage?.imageinfo?.[0];
 
@@ -472,11 +464,16 @@ async function searchNearbyPlaces(req, res, requestUrl) {
                                 null;
                         }
 
-                        console.log(
-                            "IMAGE MATCH:",
-                            name,
-                            matchingPage?.title || "No reliable match"
-                        );
+                        // Detailed image debugging
+                        console.log("IMAGE MATCH:", {
+                            attraction: name,
+                            searchQuery: searchText,
+                            candidatesFound: pages.length,
+                            reliableMatches: matchingPages.length,
+                            selectedImage: matchingPage?.title || null,
+                            matchScore: matchingPages[0]?.score || 0,
+                            imageUrl: image
+                        });
 
                     } catch (imageError) {
                         console.error(

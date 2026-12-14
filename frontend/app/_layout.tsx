@@ -10,6 +10,7 @@ export default function RootLayout() {
       <Stack.Screen name="signup" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="create-trip" />
+      <Stack.Screen name="trip-details" />
       <Stack.Screen name="create-post" />
       <Stack.Screen name="attraction" />
       <Stack.Screen name="user/[id]" />
